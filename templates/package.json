@@ -1,0 +1,16 @@
+{
+  "name": "qa-tests",
+  "private": true,
+  "description": "Minimal Playwright setup for the QA agent. Copy to the project root (merge into an existing package.json if there is one).",
+  "scripts": {
+    "test": "playwright test",
+    "test:e2e": "playwright test --project=e2e",
+    "test:api": "playwright test --project=api",
+    "test:list": "playwright test --list",
+    "browsers": "playwright install --with-deps chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.20.8"
+  }
+}

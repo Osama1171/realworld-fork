@@ -1,0 +1,93 @@
+name: QA Gate
+
+on:
+  pull_request:
+    # edited: re-check when a QA-ASSERTION-CHANGE line is added to the PR body
+    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    name: QA rules (no weakened tests)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Self-test the QA rules script
+        run: python3 .github/scripts/test_qa_rules.py
+
+      - name: Block deleted/renamed tests, weakened assertions, unreasoned skip/only
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python3 .github/scripts/qa_rules.py "$BASE_SHA" HEAD
+
+  tests:
+    name: Run QA tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect tests
+        id: detect
+        run: |
+          if [ -f package.json ] && [ -n "$(find tests -name '*.spec.ts' 2>/dev/null | head -1)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Nothing executed is INCOMPLETE, not success (AGENT_QA.md rule 6).
+      # Fails the job unless the repository variable QA_ALLOW_NOT_RUN is 'true'.
+      - name: Report NOT_RUN
+        if: steps.detect.outputs.run == 'false'
+        env:
+          QA_ALLOW_NOT_RUN: ${{ vars.QA_ALLOW_NOT_RUN }}
+        run: python3 .github/scripts/qa_summary.py not-run "no package.json or no *.spec.ts files under tests/"
+
+      - uses: actions/setup-node@v4
+        if: steps.detect.outputs.run == 'true'
+        with:
+          node-version: 20
+
+      - name: Install
+        if: steps.detect.outputs.run == 'true'
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npx playwright install --with-deps chromium
+
+      - name: Run Playwright
+        if: steps.detect.outputs.run == 'true'
+        env:
+          BASE_URL: ${{ vars.BASE_URL }}
+          API_URL: ${{ vars.API_URL }}
+          QA_USER: ${{ secrets.QA_USER }}
+          QA_PASSWORD: ${{ secrets.QA_PASSWORD }}
+          QA_TOKEN: ${{ secrets.QA_TOKEN }}
+          QA_LIMITED_TOKEN: ${{ secrets.QA_LIMITED_TOKEN }}
+          PLAYWRIGHT_JSON_OUTPUT_FILE: qa-results.json
+          PLAYWRIGHT_JSON_OUTPUT_NAME: qa-results.json
+        run: npx playwright test tests/ --reporter=list,html,json
+
+      # Counts skipped tests as NOT_RUN and writes the verdict to the job summary.
+      - name: QA verdict
+        if: always() && steps.detect.outputs.run == 'true'
+        env:
+          QA_ALLOW_NOT_RUN: ${{ vars.QA_ALLOW_NOT_RUN }}
+        run: python3 .github/scripts/qa_summary.py results qa-results.json
+
+      - name: Upload report
+        if: always() && steps.detect.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            qa-results.json
+          retention-days: 14
