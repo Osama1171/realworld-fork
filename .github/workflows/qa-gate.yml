@@ -60,7 +60,10 @@ jobs:
         if: steps.detect.outputs.run == 'true'
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
-          npx playwright install --with-deps chromium
+          # Older Playwright versions (this repo pins 1.42) can't install system deps on
+          # newer runner images (e.g. libasound2 on Ubuntu 26.04). The runner image already
+          # ships the browser libraries, so fall back to downloading Chromium only.
+          npx playwright install --with-deps chromium || npx playwright install chromium
 
       - name: Run Playwright
         if: steps.detect.outputs.run == 'true'
