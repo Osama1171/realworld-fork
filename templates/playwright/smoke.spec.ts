@@ -14,10 +14,10 @@ const QA_PASSWORD = process.env.QA_PASSWORD ?? '';
 test.describe('Smoke', () => {
   test('home page loads without console errors', async ({ page }) => {
     const errors: string[] = [];
-    page.on('console', (msg) => {
+    page.on('console', msg => {
       if (msg.type() === 'error') errors.push(msg.text());
     });
-    page.on('pageerror', (err) => errors.push(err.message));
+    page.on('pageerror', err => errors.push(err.message));
 
     const response = await page.goto(BASE_URL);
     expect(response, 'no response from BASE_URL').not.toBeNull();
