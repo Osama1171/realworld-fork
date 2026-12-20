@@ -3,7 +3,7 @@
  *
  * Based on templates/api/health_and_auth.spec.ts, adapted to the RealWorld API:
  * routes under /api, auth header "Authorization: Token <jwt>".
- * Runs against API_URL (playwright.config.ts, default https://api.realworld.how).
+ * Runs against API_URL (default http://localhost:3000; the QA gate starts apps/api there).
  *
  * Every test creates its own qa-* user, so nothing depends on existing data.
  * Articles created here are deleted at the end of each test. The API has no

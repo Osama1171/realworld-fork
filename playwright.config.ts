@@ -7,8 +7,9 @@
  *   tests/api/*.spec.ts   API tests      (from templates/api/)
  *
  * Environment variables (same names as .github/workflows/qa-gate.yml):
- *   BASE_URL   Conduit frontend for e2e tests (default https://conduit.realworld.how)
- *   API_URL    RealWorld API for api tests     (default https://api.realworld.how)
+ *   BASE_URL   Conduit frontend for e2e tests. Unset: e2e tests are skipped (NOT_RUN).
+ *   API_URL    RealWorld API for api tests (default http://localhost:3000, which the
+ *              QA gate starts from apps/api when the API_URL repo variable is unset)
  *   The workflow passes unset repo variables as empty strings, so || (not ??) is used.
  *
  * Rules from qa/AGENT_QA.md built in here:
@@ -45,7 +46,7 @@ export default defineConfig({
       testDir: './tests/e2e',
       use: {
         ...devices['Desktop Chrome'],
-        baseURL: process.env.BASE_URL || 'https://conduit.realworld.how',
+        baseURL: process.env.BASE_URL || 'http://localhost:4200',
       },
     },
     {
@@ -53,7 +54,7 @@ export default defineConfig({
       name: 'api',
       testDir: './tests/api',
       use: {
-        baseURL: process.env.API_URL || 'https://api.realworld.how',
+        baseURL: process.env.API_URL || 'http://localhost:3000',
       },
     },
   ],
