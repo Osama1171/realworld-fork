@@ -30,11 +30,7 @@ export default defineConfig({
 
   // CI passes --reporter on the command line, which overrides this.
   // The JSON file is what .github/scripts/qa_summary.py reads.
-  reporter: [
-    ['list'],
-    ['html', { open: 'never' }],
-    ['json', { outputFile: 'qa-results.json' }],
-  ],
+  reporter: [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'qa-results.json' }]],
 
   use: {
     trace: 'retain-on-failure',

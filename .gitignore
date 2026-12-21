@@ -60,3 +60,6 @@ static-storybook
 
 .nx/cache
 .angular
+
+# QA agent Playwright JSON results
+qa-results.json

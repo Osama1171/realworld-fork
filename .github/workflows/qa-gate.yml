@@ -31,6 +31,18 @@ jobs:
   tests:
     name: Run QA tests
     runs-on: ubuntu-latest
+    # Database for the local RealWorld API, used when the API_URL repo variable is not set.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: qa
+          POSTGRES_DB: realworld_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qa" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -60,13 +72,36 @@ jobs:
         if: steps.detect.outputs.run == 'true'
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
-          npx playwright install --with-deps chromium
+          # Older Playwright versions (this repo pins 1.42) can't install system deps on
+          # newer runner images (e.g. libasound2 on Ubuntu 26.04). The runner image already
+          # ships the browser libraries, so fall back to downloading Chromium only.
+          npx playwright install --with-deps chromium || npx playwright install chromium
+
+      # The public demo hosts (api.realworld.how, api.realworld.io) no longer resolve,
+      # so by default the API tests run against this repo's own API (apps/api).
+      - name: Start local RealWorld API
+        id: api
+        if: steps.detect.outputs.run == 'true' && vars.API_URL == ''
+        env:
+          DATABASE_URL: postgresql://qa:qa@localhost:5432/realworld_qa
+          JWT_SECRET: qa-gate-only-secret
+          NODE_ENV: test
+        run: |
+          npx prisma migrate deploy
+          npx prisma generate
+          npx nx build api --skip-nx-cache
+          nohup node dist/apps/api/main.js > api.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:3000/ > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://localhost:3000/api/tags || { cat api.log; exit 1; }
 
       - name: Run Playwright
         if: steps.detect.outputs.run == 'true'
         env:
           BASE_URL: ${{ vars.BASE_URL }}
-          API_URL: ${{ vars.API_URL }}
+          API_URL: ${{ vars.API_URL || 'http://localhost:3000' }}
           QA_USER: ${{ secrets.QA_USER }}
           QA_PASSWORD: ${{ secrets.QA_PASSWORD }}
           QA_TOKEN: ${{ secrets.QA_TOKEN }}
@@ -90,4 +125,5 @@ jobs:
           path: |
             playwright-report/
             qa-results.json
+            api.log
           retention-days: 14
