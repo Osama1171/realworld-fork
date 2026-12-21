@@ -31,14 +31,19 @@ const router = Router();
  * @queryparam favorited
  * @returns articles: list of articles
  */
-router.get('/articles', cache('1 minute'), auth.optional, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const result = await getArticles(req.query, req.auth?.user?.id);
-    res.json(result);
-  } catch (error) {
-    next(error);
-  }
-});
+router.get(
+  '/articles',
+  cache('1 minute'),
+  auth.optional,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const result = await getArticles(req.query, req.auth?.user?.id);
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 /**
  * Get paginated feed articles
@@ -73,14 +78,19 @@ router.get(
  * @bodyparam  tagList list of tags
  * @returns article created article
  */
-router.post('/articles', auth.required, invalidateArticles, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const article = await createArticle(req.body.article, req.auth?.user?.id);
-    res.status(201).json({ article });
-  } catch (error) {
-    next(error);
-  }
-});
+router.post(
+  '/articles',
+  auth.required,
+  invalidateArticles,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const article = await createArticle(req.body.article, req.auth?.user?.id);
+      res.status(201).json({ article });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 /**
  * Get unique article
