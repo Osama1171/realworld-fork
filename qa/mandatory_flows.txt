@@ -1,0 +1,29 @@
+# Mandatory golden flows (protected list), one row per proving test:
+#
+#   GF-<n> | <Playwright project> | <test title without the @GF tag> | <expected result>
+#
+# In CI this file is read from the PR's BASE commit, so a PR cannot remove a flow from
+# it. Every row must match a test tagged @GF-<n> (on the test or its describe) in that
+# project, and the test must run and pass. The numbers are the sections of
+# qa/golden_flows.md. "api" runs against apps/api, "e2e" against apps/demo, both started
+# by qa/app/ on the CI machine with a temporary database.
+
+GF-01 | api | register returns a user with a token | 201 with user name, email and token
+GF-01 | api | register with a taken email is rejected | 422 with errors
+GF-01 | api | login with valid credentials returns a token | 200 with a token
+GF-01 | api | login with a wrong password is rejected | 403 with an error and no user
+GF-01 | api | current user is returned for a valid token | 200 with the token's own user
+GF-01 | e2e | wrong credentials show an error | stays on Sign in and shows the error
+
+GF-02 | api | articles list is public | 200 with a list and a count
+GF-02 | api | tags list is public | 200 with a list
+GF-02 | api | unknown article returns 404 | 404
+GF-02 | e2e | home page loads | page opens without JavaScript errors
+
+GF-03 | api | article create, read, update, delete | each write is visible on the next read, 404 after delete
+GF-03 | api | article without a title is rejected | 422 with errors.title
+
+GF-04 | api | current user without a token returns 401 | 401
+GF-04 | api | current user with an invalid token returns 401 | 401
+GF-04 | api | creating an article without a token returns 401 | 401
+GF-04 | api | only the author can update or delete an article | 403 and the article is unchanged

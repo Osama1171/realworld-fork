@@ -1,0 +1,224 @@
+name: QA tests
+
+# From templates/workflows/qa-tests.yml in test-agent, plus the Postgres service.
+#
+# 1. "Run tests" builds the application and runs the PR's tests against it, twice and
+#    in parallel, each on its own fresh machine: the app before the PR and after it.
+#    The app runs as the user "qaapp", which cannot reach the tests, their results or
+#    any credential. No secret is given to this workflow.
+# 2. "QA verdict" runs on another machine that never executes anything from the PR. It
+#    reads the results and decides. Make "QA verdict" a required check on main.
+#
+# The verdict script, the mandatory flow list and qa/app/ come from the PR's BASE
+# commit. Only when the base has no qa/app/ yet (the PR that installs this workflow)
+# do they come from the PR itself, and the run says so.
+#
+# What this does not stop: the PR's tests run in the same process that writes the
+# results, so a hostile TEST could forge them. That is why every change to a test needs
+# an authorised reviewer's approval in qa-trusted.yml.
+#
+# A PR labelled "bug" must contain a test that fails before it and passes after it.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BEFORE_SHA: ${{ github.event.pull_request.base.sha }}
+  AFTER_SHA: ${{ github.sha }}
+
+jobs:
+  run:
+    name: Run tests (${{ matrix.app }} the PR)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(github.event_name == 'pull_request' && '["before", "after"]' || '["after"]') }}
+    # The two legs set different outputs, so neither overwrites the other.
+    outputs:
+      exit_before: ${{ steps.tests.outputs.exit_before }}
+      exit_after: ${{ steps.tests.outputs.exit_after }}
+    # A temporary database, deleted with the machine.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: qa
+          POSTGRES_DB: realworld_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qa" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Take the app scripts and test settings from the base commit
+        run: |
+          TRUSTED="${BEFORE_SHA:-$AFTER_SHA}"
+          if ! git cat-file -e "$TRUSTED:qa/app/start.sh" 2>/dev/null; then
+            echo "::warning::The base has no qa/app/ yet; using the PR's own copy for this first run"
+            TRUSTED="$AFTER_SHA"
+          fi
+          sudo mkdir -p /srv/qa-scripts
+          for f in build.sh start.sh test.env; do
+            git show "$TRUSTED:qa/app/$f" | sudo tee "/srv/qa-scripts/$f" > /dev/null
+          done
+          sudo chmod -R a+rX /srv/qa-scripts
+          python3 - <<'PY'
+          import os, sys
+          from urllib.parse import urlparse
+          bad = []
+          with open("/srv/qa-scripts/test.env") as src, open(os.environ["GITHUB_ENV"], "a") as out:
+              for line in src:
+                  line = line.strip()
+                  if not line or line.startswith("#"):
+                      continue
+                  key, _, value = line.partition("=")
+                  if key.endswith("_URL") and urlparse(value).hostname not in ("localhost", "127.0.0.1", "::1"):
+                      bad.append(key)
+                  out.write(f"{key}={value}\n")
+          if bad:
+              sys.exit(f"::error::{', '.join(bad)} in qa/app/test.env must point to localhost")
+          PY
+
+      - name: Give the app its own user and its own copy of the code
+        run: |
+          APP_SHA=$([ "${{ matrix.app }}" = before ] && echo "$BEFORE_SHA" || echo "$AFTER_SHA")
+          sudo useradd --create-home --shell /bin/bash qaapp
+          sudo -u qaapp mkdir -p /home/qaapp/app
+          git archive "$APP_SHA" | sudo -u qaapp tar -x -C /home/qaapp/app
+          cat > "$RUNNER_TEMP/as-app.sh" <<SH
+          #!/usr/bin/env bash
+          # Runs one trusted script as qaapp, with test.env and nothing else from this job.
+          cd /
+          exec sudo -u qaapp env -i HOME=/home/qaapp PATH="$PATH" CI=1 bash -c \
+            'set -a; . /srv/qa-scripts/test.env; set +a; cd /home/qaapp/app && exec bash "/srv/qa-scripts/\$1"' _ "\$1"
+          SH
+          chmod +x "$RUNNER_TEMP/as-app.sh"
+
+      - name: Check that the app user is really confined
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmp"
+          chmod 700 "$RUNNER_TEMP/tmp"
+          as_app() { (cd / && sudo -u qaapp "$@"); }
+          for target in "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$GITHUB_ENV" "$GITHUB_OUTPUT" /srv/qa-scripts; do
+            if as_app test -w "$target"; then echo "::error::the app user can write $target"; exit 1; fi
+          done
+          if as_app sudo -n true 2>/dev/null; then echo "::error::the app user has sudo"; exit 1; fi
+          if as_app test -w /var/run/docker.sock; then echo "::error::the app user can use Docker"; exit 1; fi
+          echo "The app user cannot write the tests, the results or the job's files, and has no sudo or Docker."
+
+      - name: Build the app
+        run: '"$RUNNER_TEMP/as-app.sh" build.sh'
+
+      - name: Install the test runner
+        run: |
+          if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-audit --no-fund; else npm install --ignore-scripts --no-audit --no-fund; fi
+          npx playwright install --with-deps chromium || npx playwright install chromium
+
+      - name: Start the app and wait for it
+        run: |
+          nohup "$RUNNER_TEMP/as-app.sh" start.sh > "$RUNNER_TEMP/app.log" 2>&1 &
+          for url in $(printf '%s\n' "${BASE_URL:-}" "${API_URL:-}" | sort -u); do
+            for i in $(seq 1 90); do
+              # Any HTTP answer will do: the tests judge what the app says.
+              if curl -s -o /dev/null --max-time 5 "$url"; then continue 2; fi
+              sleep 1
+            done
+            echo "::error::The app (${{ matrix.app }} the PR) did not answer at $url"
+            tail -50 "$RUNNER_TEMP/app.log"
+            exit 1
+          done
+
+      # The step never fails the job by itself: failing tests are expected before a bug
+      # fix. The exit code goes to the verdict, which counts a missing one as a failure.
+      - name: Run Playwright
+        id: tests
+        env:
+          TMPDIR: ${{ runner.temp }}/tmp
+          PLAYWRIGHT_JSON_OUTPUT_FILE: qa-results.json
+          PLAYWRIGHT_JSON_OUTPUT_NAME: qa-results.json
+        run: |
+          code=0
+          npx playwright test --reporter=list,html,json || code=$?
+          sudo pkill -KILL -u qaapp || true
+          echo "exit_${{ matrix.app }}=$code" >> "$GITHUB_OUTPUT"
+          cp "$RUNNER_TEMP/app.log" app.log
+
+      # Traces, screenshots and videos show everything the tests typed and saw. That is
+      # safe only because qa/app/test.env holds throwaway accounts and data.
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-results-${{ matrix.app }}
+          path: |
+            qa-results.json
+            playwright-report/
+            app.log
+          retention-days: 7
+
+  verdict:
+    name: QA verdict
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      QA_ALLOW_NOT_RUN: ${{ vars.QA_ALLOW_NOT_RUN }}
+      QA_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      QA_TESTED_SHA: ${{ github.sha }}${{ github.event_name == 'pull_request' && format(' (PR head {0})', github.event.pull_request.head.sha) || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Take the verdict script and the mandatory list from the base commit
+        run: |
+          TRUSTED="${BEFORE_SHA:-$AFTER_SHA}"
+          if ! git cat-file -e "$TRUSTED:qa/app/start.sh" 2>/dev/null; then
+            echo "::warning::The base has no qa/app/ yet; the PR's own verdict script and flow list judge this first run"
+            TRUSTED="$AFTER_SHA"
+          fi
+          mkdir "$RUNNER_TEMP/trusted"
+          git show "$TRUSTED:.github/scripts/qa_summary.py" > "$RUNNER_TEMP/trusted/qa_summary.py"
+          git show "$TRUSTED:qa/mandatory_flows.txt" > "$RUNNER_TEMP/trusted/mandatory_flows.txt" || rm -f "$RUNNER_TEMP/trusted/mandatory_flows.txt"
+          grep -E '^(BASE_URL|API_URL)=' <(git show "$TRUSTED:qa/app/test.env") >> "$GITHUB_ENV" || true
+
+      # A leg that never got as far as the tests has no artifact. The verdict handles it.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/results
+
+      - name: QA verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXIT_AFTER: ${{ needs.run.outputs.exit_after }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          args=(results "$RUNNER_TEMP/results/qa-results-after/qa-results.json"
+                --mandatory "$RUNNER_TEMP/trusted/mandatory_flows.txt" --exit-code "$EXIT_AFTER")
+          if [ -n "$PR_NUMBER" ]; then
+            args+=(--base-results "$RUNNER_TEMP/results/qa-results-before/qa-results.json")
+            labels=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.labels[].name')
+            if grep -qx bug <<< "$labels"; then args+=(--bug-fix); fi
+          fi
+          python3 -I "$RUNNER_TEMP/trusted/qa_summary.py" "${args[@]}"
