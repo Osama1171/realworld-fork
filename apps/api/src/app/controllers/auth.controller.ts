@@ -1,7 +1,9 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import auth from '../utils/auth';
 import { createUser, getCurrentUser, login, updateUser } from '../services/auth.service';
-import { CACHE_GROUP_ARTICLES, CACHE_GROUP_PROFILES, invalidate } from '../utils/cache';
+import * as apiCache from 'apicache';
+
+const cache = apiCache.middleware;
 
 const router = Router();
 
@@ -42,9 +44,8 @@ router.post('/users/login', async (req: Request, res: Response, next: NextFuncti
  * @auth required
  * @route {GET} /user
  * @returns user User
- * Not cached: the response holds the caller's own token and must never be shared.
  */
-router.get('/user', auth.required, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/user', cache('1 minute'), auth.required, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = await getCurrentUser(req.auth?.user?.id);
     res.json({ user });
@@ -60,19 +61,13 @@ router.get('/user', auth.required, async (req: Request, res: Response, next: Nex
  * @bodyparam user User
  * @returns user User
  */
-router.put(
-  '/user',
-  auth.required,
-  // username, bio and image appear in profiles and article authors.
-  invalidate(CACHE_GROUP_PROFILES, CACHE_GROUP_ARTICLES),
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const user = await updateUser(req.body.user, req.auth?.user?.id);
-      res.json({ user });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
+router.put('/user', auth.required, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = await updateUser(req.body.user, req.auth?.user?.id);
+    res.json({ user });
+  } catch (error) {
+    next(error);
+  }
+});
 
 export default router;

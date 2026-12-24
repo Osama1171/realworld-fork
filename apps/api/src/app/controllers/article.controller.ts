@@ -13,10 +13,9 @@ import {
   unfavoriteArticle,
   updateArticle,
 } from '../services/article.service';
-import { CACHE_GROUP_ARTICLES, cacheFor, invalidate } from '../utils/cache';
+import * as apiCache from 'apicache';
 
-const cache = (duration: string) => cacheFor(duration, CACHE_GROUP_ARTICLES);
-const invalidateArticles = invalidate(CACHE_GROUP_ARTICLES);
+const cache = apiCache.middleware;
 
 const router = Router();
 
@@ -31,19 +30,14 @@ const router = Router();
  * @queryparam favorited
  * @returns articles: list of articles
  */
-router.get(
-  '/articles',
-  cache('1 minute'),
-  auth.optional,
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const result = await getArticles(req.query, req.auth?.user?.id);
-      res.json(result);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
+router.get('/articles', cache('1 minute'), auth.optional, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await getArticles(req.query, req.auth?.user?.id);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
 
 /**
  * Get paginated feed articles
@@ -78,19 +72,14 @@ router.get(
  * @bodyparam  tagList list of tags
  * @returns article created article
  */
-router.post(
-  '/articles',
-  auth.required,
-  invalidateArticles,
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const article = await createArticle(req.body.article, req.auth?.user?.id);
-      res.status(201).json({ article });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
+router.post('/articles', auth.required, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const article = await createArticle(req.body.article, req.auth?.user?.id);
+    res.status(201).json({ article });
+  } catch (error) {
+    next(error);
+  }
+});
 
 /**
  * Get unique article
@@ -126,7 +115,6 @@ router.get(
 router.put(
   '/articles/:slug',
   auth.required,
-  invalidateArticles,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const article = await updateArticle(req.body.article, req.params.slug, req.auth?.user?.id);
@@ -146,7 +134,6 @@ router.put(
 router.delete(
   '/articles/:slug',
   auth.required,
-  invalidateArticles,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       await deleteArticle(req.params.slug, req.auth?.user!.id);
@@ -189,7 +176,6 @@ router.get(
 router.post(
   '/articles/:slug/comments',
   auth.required,
-  invalidateArticles,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const comment = await addComment(req.body.comment.body, req.params.slug, req.auth?.user?.id);
@@ -210,7 +196,6 @@ router.post(
 router.delete(
   '/articles/:slug/comments/:id',
   auth.required,
-  invalidateArticles,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       await deleteComment(Number(req.params.id), req.auth?.user?.id);
@@ -231,7 +216,6 @@ router.delete(
 router.post(
   '/articles/:slug/favorite',
   auth.required,
-  invalidateArticles,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const article = await favoriteArticle(req.params.slug, req.auth?.user?.id);
@@ -252,7 +236,6 @@ router.post(
 router.delete(
   '/articles/:slug/favorite',
   auth.required,
-  invalidateArticles,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const article = await unfavoriteArticle(req.params.slug, req.auth?.user?.id);
