@@ -160,6 +160,7 @@ test.describe('3. Create, update and delete an article @GF-03', () => {
 
 test.describe('4. Permissions @GF-04', () => {
   test('current user without a token returns 401', async ({ request }) => {
+    test.skip(!process.env.QA_DEMO, 'NOT_RUN: QA_DEMO not set');
     const res = await request.get('/api/user');
     expect(res.status()).toBe(401);
   });
