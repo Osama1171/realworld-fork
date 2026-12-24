@@ -6,3 +6,5 @@
 /.github/scripts/    @Osama1171
 /.github/CODEOWNERS  @Osama1171
 /qa/AGENT_QA.md      @Osama1171
+/qa/app/             @Osama1171
+/qa/mandatory_flows.txt @Osama1171
