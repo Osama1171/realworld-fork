@@ -261,6 +261,10 @@ def from_results(path, mandatory, exit_code=None, base_path="", bug_fix=False):
             lines += ["No test changed from failing to passing. That is normal for a PR that fixes no bug.", ""]
     write_summary(lines + evidence_rows() + ["", "Skipped tests are NOT_RUN, not PASS."])
 
+    print(f"::notice::{verdict}: {passed} passed, {failed} failed, {flaky} flaky, {skipped} not run; "
+          f"{len(flows) - len(open_flows)} of {len(flows)} mandatory tests passed")
+    for t in proven:
+        print(f"::notice::Failed before this PR and passes now: {cell(t['full'])} ({cell(t['failure'])})")
     for p in problems:
         print(f"::error::QA FAIL: {p}")
     for f in open_flows:
