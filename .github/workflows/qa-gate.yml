@@ -1,10 +1,11 @@
 name: QA Gate
 
+# Rules only. The tests run in qa-tests.yml.
+
 on:
   pull_request:
     # edited: re-check when a QA-ASSERTION-CHANGE line is added to the PR body
     types: [opened, synchronize, reopened, edited]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,7 +13,6 @@ permissions:
 jobs:
   rules:
     name: QA rules (no weakened tests)
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,108 +22,11 @@ jobs:
       - name: Self-test the QA rules script
         run: python3 .github/scripts/test_qa_rules.py
 
+      - name: Self-test the QA verdict script
+        run: python3 .github/scripts/test_qa_summary.py
+
       - name: Block deleted/renamed tests, weakened assertions, unreasoned skip/only
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python3 .github/scripts/qa_rules.py "$BASE_SHA" HEAD
-
-  tests:
-    name: Run QA tests
-    runs-on: ubuntu-latest
-    # Database for the local RealWorld API, used when the API_URL repo variable is not set.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: qa
-          POSTGRES_PASSWORD: qa
-          POSTGRES_DB: realworld_qa
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U qa" --health-interval 5s --health-timeout 5s --health-retries 10
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Detect tests
-        id: detect
-        run: |
-          if [ -f package.json ] && [ -n "$(find tests -name '*.spec.ts' 2>/dev/null | head -1)" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # Nothing executed is INCOMPLETE, not success (AGENT_QA.md rule 6).
-      # Fails the job unless the repository variable QA_ALLOW_NOT_RUN is 'true'.
-      - name: Report NOT_RUN
-        if: steps.detect.outputs.run == 'false'
-        env:
-          QA_ALLOW_NOT_RUN: ${{ vars.QA_ALLOW_NOT_RUN }}
-        run: python3 .github/scripts/qa_summary.py not-run "no package.json or no *.spec.ts files under tests/"
-
-      - uses: actions/setup-node@v4
-        if: steps.detect.outputs.run == 'true'
-        with:
-          node-version: 20
-
-      - name: Install
-        if: steps.detect.outputs.run == 'true'
-        run: |
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
-          # Older Playwright versions (this repo pins 1.42) can't install system deps on
-          # newer runner images (e.g. libasound2 on Ubuntu 26.04). The runner image already
-          # ships the browser libraries, so fall back to downloading Chromium only.
-          npx playwright install --with-deps chromium || npx playwright install chromium
-
-      # The public demo hosts (api.realworld.how, api.realworld.io) no longer resolve,
-      # so by default the API tests run against this repo's own API (apps/api).
-      - name: Start local RealWorld API
-        id: api
-        if: steps.detect.outputs.run == 'true' && vars.API_URL == ''
-        env:
-          DATABASE_URL: postgresql://qa:qa@localhost:5432/realworld_qa
-          JWT_SECRET: qa-gate-only-secret
-          NODE_ENV: test
-        run: |
-          npx prisma migrate deploy
-          npx prisma generate
-          npx nx build api --skip-nx-cache
-          nohup node dist/apps/api/main.js > api.log 2>&1 &
-          for i in $(seq 1 60); do
-            if curl -sf http://localhost:3000/ > /dev/null; then break; fi
-            sleep 1
-          done
-          curl -sf http://localhost:3000/api/tags || { cat api.log; exit 1; }
-
-      - name: Run Playwright
-        if: steps.detect.outputs.run == 'true'
-        env:
-          BASE_URL: ${{ vars.BASE_URL }}
-          API_URL: ${{ vars.API_URL || 'http://localhost:3000' }}
-          QA_USER: ${{ secrets.QA_USER }}
-          QA_PASSWORD: ${{ secrets.QA_PASSWORD }}
-          QA_TOKEN: ${{ secrets.QA_TOKEN }}
-          QA_LIMITED_TOKEN: ${{ secrets.QA_LIMITED_TOKEN }}
-          PLAYWRIGHT_JSON_OUTPUT_FILE: qa-results.json
-          PLAYWRIGHT_JSON_OUTPUT_NAME: qa-results.json
-        run: npx playwright test tests/ --reporter=list,html,json
-
-      # Counts skipped tests as NOT_RUN and writes the verdict to the job summary.
-      - name: QA verdict
-        if: always() && steps.detect.outputs.run == 'true'
-        env:
-          QA_ALLOW_NOT_RUN: ${{ vars.QA_ALLOW_NOT_RUN }}
-        run: python3 .github/scripts/qa_summary.py results qa-results.json
-
-      - name: Upload report
-        if: always() && steps.detect.outputs.run == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: |
-            playwright-report/
-            qa-results.json
-            api.log
-          retention-days: 14

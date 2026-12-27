@@ -5,7 +5,8 @@
 - **الواجهة الخلفية (API)**: المسارات تحت `/api` كما في `apps/api` ومواصفة `api/openapi.yml`. المصادقة بترويسة `Authorization: Token <jwt>`.
 - **الواجهة الأمامية**: تطبيق Conduit (المرجع: `apps/demo` واختبارات `apps/e2e-testing-cypress`).
 - **الاختبارات الآلية**: `tests/api/golden_flows.spec.ts` و`tests/e2e/smoke.spec.ts`. عمود "الاختبار" أدناه يربط كل خطوة باسم الاختبار.
-- **العناوين**: `API_URL` (الافتراضي `http://localhost:3000`، وبوابة QA تشغّل `apps/api` مع قاعدة Postgres مؤقتة عندما لا يكون المتغير مضبوطاً). `BASE_URL` بلا قيمة افتراضية: الواجهة العامة `conduit.realworld.how` لم تعد تعمل، و`apps/demo` يستدعي `api.realworld.io` مباشرة وهو متوقف أيضاً، لذا تُسجَّل اختبارات الواجهة NOT_RUN إلى أن يُضبط `BASE_URL` لواجهة تعمل.
+- **بيئة التشغيل**: ملفات `qa/app/` تبني `apps/api` و`apps/demo` وتشغّلهما على جهاز CI مع قاعدة Postgres مؤقتة (`API_URL=http://localhost:3000` و`BASE_URL=http://localhost:4300`). `apps/demo` يستدعي `api.realworld.io` المتوقف، لذا تحوّل اختبارات الواجهة هذه الطلبات إلى `API_URL` عبر `tests/e2e/local-api.ts`.
+- **القائمة الإلزامية**: `qa/mandatory_flows.txt`. رقم المسار `@GF-0<n>` في عنوان الاختبار هو رقم القسم هنا.
 
 > بيانات الاختبار تُنشأ بأسماء تبدأ بـ `qa-` ويُحذف كل مقال يُنشأ في نهاية الاختبار. لا يوجد في الـ API مسار لحذف مستخدم، فتبقى حسابات `qa-` في قاعدة البيانات.
 

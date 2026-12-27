@@ -38,7 +38,7 @@ async function createArticle(request: APIRequestContext, token: string) {
   return article as { slug: string; title: string; body: string; author: { username: string } };
 }
 
-test.describe('1. Registration and login', () => {
+test.describe('1. Registration and login @GF-01', () => {
   test('register returns a user with a token', async ({ request }) => {
     const id = unique();
     const res = await request.post('/api/users', {
@@ -93,7 +93,7 @@ test.describe('1. Registration and login', () => {
   });
 });
 
-test.describe('2. Viewing articles', () => {
+test.describe('2. Viewing articles @GF-02', () => {
   test('articles list is public', async ({ request }) => {
     const res = await request.get('/api/articles');
     expect(res.status()).toBe(200);
@@ -115,7 +115,7 @@ test.describe('2. Viewing articles', () => {
   });
 });
 
-test.describe('3. Create, update and delete an article', () => {
+test.describe('3. Create, update and delete an article @GF-03', () => {
   test('article create, read, update, delete', async ({ request }) => {
     const user = await register(request);
     const article = await createArticle(request, user.token);
@@ -158,7 +158,7 @@ test.describe('3. Create, update and delete an article', () => {
   });
 });
 
-test.describe('4. Permissions', () => {
+test.describe('4. Permissions @GF-04', () => {
   test('current user without a token returns 401', async ({ request }) => {
     const res = await request.get('/api/user');
     expect(res.status()).toBe(401);

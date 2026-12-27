@@ -3,17 +3,16 @@
  *
  * Based on templates/playwright/smoke.spec.ts, adapted to Conduit's markup
  * (placeholders "Email" / "Password", "Sign in" heading and button).
- * Runs against BASE_URL. When it is not set the tests are skipped and reported as
- * NOT_RUN: the public demo (conduit.realworld.how) no longer resolves, and the
- * frontend in apps/demo calls api.realworld.io directly, which no longer resolves either.
+ * Runs against BASE_URL (qa/app/start.sh serves apps/demo there), with API calls sent to
+ * API_URL by ./local-api. When BASE_URL is not set the tests are skipped as NOT_RUN.
  * Read-only: it creates no data.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from './local-api';
 
 test.describe('Smoke', () => {
   test.skip(!process.env.BASE_URL, 'NOT_RUN: BASE_URL not set (no reachable Conduit frontend)');
 
-  test('home page loads', async ({ page }) => {
+  test('home page loads @GF-02', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', err => errors.push(err.message));
 
@@ -25,7 +24,7 @@ test.describe('Smoke', () => {
     expect(errors, `JavaScript errors:\n${errors.join('\n')}`).toEqual([]);
   });
 
-  test('wrong credentials show an error', async ({ page }) => {
+  test('wrong credentials show an error @GF-01', async ({ page }) => {
     await page.goto('/');
     await page
       .getByRole('link', { name: /sign in/i })
